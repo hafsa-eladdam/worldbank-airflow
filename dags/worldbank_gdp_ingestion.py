@@ -108,6 +108,20 @@ def extract_and_upload_to_gcs(ds, **_):
     print(f"Upload terminé : gs://{BUCKET}/{chemin_gcs} ({len(lignes_propres)} lignes)")
 
 
+def controle_qualite(ds, **_):
+    from google.cloud import storage
+
+    chemin_gcs = f"worldbank/{ds}/indicators.csv"
+    contenu = storage.Client().bucket(BUCKET).blob(chemin_gcs).download_as_text()
+    lignes = list(csv.DictReader(contenu.splitlines()))
+
+    pays_trouves = {ligne["country_code"] for ligne in lignes}
+    pays_manquants = set(PAYS) - pays_trouves
+    if pays_manquants:
+        raise ValueError(f"Contrôle qualité raté : pays sans données : {pays_manquants}")
+
+    print(f"Contrôle qualité OK : {len(lignes)} lignes, {len(pays_trouves)} pays.")
+
 with DAG(
     dag_id="worldbank_gdp_ingestion",
     description="World Bank API -> Cloud Storage (raw) -> BigQuery",
@@ -126,6 +140,11 @@ with DAG(
         task_id="extract_and_upload",
         python_callable=extract_and_upload_to_gcs,
     )
+    
+    controle_qualite_task = PythonOperator(
+        task_id="controle_qualite",
+        python_callable=controle_qualite,
+    )
 
     load_to_bigquery = GCSToBigQueryOperator(
         task_id="load_to_bigquery",
@@ -141,4 +160,4 @@ with DAG(
         cluster_fields=["country_code"],
     )
 
-    extract_and_upload >> load_to_bigquery
+    extract_and_upload >> controle_qualite_task >> load_to_bigquery
