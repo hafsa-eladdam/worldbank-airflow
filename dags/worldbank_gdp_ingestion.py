@@ -137,6 +137,8 @@ with DAG(
         source_format="CSV",
         skip_leading_rows=1,
         location=REGION,
+        time_partitioning={"type": "DAY", "field": "load_date"},
+        cluster_fields=["country_code"],
     )
 
     extract_and_upload >> load_to_bigquery
